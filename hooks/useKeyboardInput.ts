@@ -1,22 +1,21 @@
 
-import { useState, useEffect } from 'react';
 
-export const useKeyboardInput = (): Set<string> => {
-    const [pressedKeys, setPressedKeys] = useState<Set<string>>(new Set());
+import { useEffect, useCallback } from 'react';
+
+export const useKeyboardInput = ({ onKeyDown, onKeyUp }: {
+    onKeyDown: (code: string) => void;
+    onKeyUp: (code: string) => void;
+}): void => {
+    
+    const handleKeyDown = useCallback((event: KeyboardEvent) => {
+        onKeyDown(event.code);
+    }, [onKeyDown]);
+
+    const handleKeyUp = useCallback((event: KeyboardEvent) => {
+        onKeyUp(event.code);
+    }, [onKeyUp]);
 
     useEffect(() => {
-        const handleKeyDown = (event: KeyboardEvent) => {
-            setPressedKeys(prevKeys => new Set(prevKeys).add(event.code));
-        };
-
-        const handleKeyUp = (event: KeyboardEvent) => {
-            setPressedKeys(prevKeys => {
-                const newKeys = new Set(prevKeys);
-                newKeys.delete(event.code);
-                return newKeys;
-            });
-        };
-
         window.addEventListener('keydown', handleKeyDown);
         window.addEventListener('keyup', handleKeyUp);
 
@@ -24,7 +23,5 @@ export const useKeyboardInput = (): Set<string> => {
             window.removeEventListener('keydown', handleKeyDown);
             window.removeEventListener('keyup', handleKeyUp);
         };
-    }, []);
-
-    return pressedKeys;
+    }, [handleKeyDown, handleKeyUp]);
 };

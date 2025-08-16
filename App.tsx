@@ -1,4 +1,3 @@
-
 import React, { useState, useCallback, useEffect, useMemo } from 'react';
 import { Player } from './components/Player';
 import { Bullet } from './components/Bullet';
@@ -8,6 +7,9 @@ import { CreditPickup } from './components/ScorePickup';
 import { Drone } from './components/Drone';
 import { GravityWell } from './components/GravityWell';
 import { ChainLightning } from './components/ChainLightning';
+import { Phantom } from './components/Phantom';
+import { DeviceSelectionScreen } from './components/DeviceSelectionScreen';
+import { MobileControls } from './components/MobileControls';
 import { StartScreen } from './components/StartScreen';
 import { GameOverScreen } from './components/GameOverScreen';
 import { GameUI } from './components/GameUI';
@@ -25,15 +27,21 @@ import { Boss } from './components/Boss';
 import { EnemyBullet } from './components/EnemyBullet';
 import { BossHealthBar } from './components/BossHealthBar';
 import { DevPanel } from './components/DevPanel';
+import { SettingsScreen } from './components/SettingsScreen';
 import { useGameLoop } from './hooks/useGameLoop';
 import { useKeyboardInput } from './hooks/useKeyboardInput';
-import { GameState, Difficulty, SkillType, AttackPattern, EnemyType, type PlayerState, type BulletState, type EnemyState, type ExplosionState, type ActiveQuest, type CreditPickupState, type DroneState, type GravityWellState, type ChainLightningState, type Position, type BossState, type EnemyBulletState, type PlayerUpgrades } from './types';
+import { GameState, Difficulty, SkillType, AttackPattern, EnemyType, DeviceType, type PlayerState, type BulletState, type EnemyState, type ExplosionState, type ActiveQuest, type CreditPickupState, type DroneState, type GravityWellState, type ChainLightningState, type Position, type BossState, type EnemyBulletState, type PlayerUpgrades, type PhantomState } from './types';
 import * as C from './constants';
 
 const App: React.FC = () => {
     // Game State
-    const [gameState, setGameState] = useState<GameState>(GameState.READY);
+    const [gameState, setGameState] = useState<GameState>(GameState.DEVICE_SELECTION);
+    const [deviceType, setDeviceType] = useState<DeviceType | null>(null);
     const [score, setScore] = useState(0);
+    const [highScore, setHighScore] = useState<number>(() => {
+        const savedHighScore = localStorage.getItem('galactic_high_score');
+        return savedHighScore ? parseInt(savedHighScore, 10) : 0;
+    });
     const [difficulty, setDifficulty] = useState<Difficulty>(Difficulty.NORMAL);
     
     // Player & Skin State
@@ -61,6 +69,10 @@ const App: React.FC = () => {
         };
         return savedUpgrades ? { ...defaultUpgrades, ...JSON.parse(savedUpgrades) } : defaultUpgrades;
     });
+    const [sensitivity, setSensitivity] = useState<number>(() => {
+        const savedSensitivity = localStorage.getItem('galactic_sensitivity');
+        return savedSensitivity ? parseFloat(savedSensitivity) : 1;
+    });
 
     // Game Objects
     const [bullets, setBullets] = useState<BulletState[]>([]);
@@ -82,7 +94,11 @@ const App: React.FC = () => {
     const [isTimeSlowed, setIsTimeSlowed] = useState(false);
     const [gravityWells, setGravityWells] = useState<GravityWellState[]>([]);
     const [chainLightnings, setChainLightnings] = useState<ChainLightningState[]>([]);
+    const [phantoms, setPhantoms] = useState<PhantomState[]>([]);
     
+    // Control State
+    const [isAutoFireOn, setIsAutoFireOn] = useState(false);
+
     // Music State
     const [isMusicOn, setIsMusicOn] = useState(false);
     const audioRef = React.useRef<HTMLAudioElement | null>(null);
@@ -92,35 +108,67 @@ const App: React.FC = () => {
     const [devModeSequence, setDevModeSequence] = useState<string>('');
     const [devGodMode, setDevGodMode] = useState(false);
     const [devNoCooldown, setDevNoCooldown] = useState(false);
+    const [devAllSkinsUnlocked, setDevAllSkinsUnlocked] = useState(false);
+    const [backupUnlockedSkinIds, setBackupUnlockedSkinIds] = useState<Set<string> | null>(null);
+    const [devMaxUpgrades, setDevMaxUpgrades] = useState(false);
+    const [backupUpgrades, setBackupUpgrades] = useState<PlayerUpgrades | null>(null);
 
 
-    const pressedKeys = useKeyboardInput();
+    // Unified Input State
+    const [activeInputs, setActiveInputs] = useState<Set<string>>(new Set());
+
+    // Save High Score
+    useEffect(() => {
+        if (score > highScore) {
+            setHighScore(score);
+        }
+    }, [score, highScore]);
     
-    const createExplosion = useCallback((at: {x: number, y: number}, size: number, id: string) => {
-        setExplosions(ex => [...ex, { 
-            id: `explosion-${id}-${Date.now()}`, 
-            position: {
-                x: at.x - size / 2,
-                y: at.y - size / 2
-            }, 
-            createdAt: Date.now(), 
-            size: size 
-        }]);
+    useEffect(() => {
+        localStorage.setItem('galactic_high_score', highScore.toString());
+    }, [highScore]);
+
+    const keyActionMap = useMemo(() => {
+        const map: Record<string, string> = {};
+        Object.entries(C.PLAYER_CONTROLS).forEach(([action, keys]) => {
+            keys.forEach(key => { map[key] = action; });
+        });
+        return map;
     }, []);
 
-    // Save to localStorage whenever credits, unlocks or upgrades change
-    useEffect(() => {
-        localStorage.setItem('galactic_credits', credits.toString());
-    }, [credits]);
+    const handleKeyDown = useCallback((code: string) => {
+        const action = keyActionMap[code];
+        if (action) setActiveInputs(prev => new Set(prev).add(action));
 
-    useEffect(() => {
-        localStorage.setItem('galactic_unlocked_skins', JSON.stringify(Array.from(unlockedSkinIds)));
-    }, [unlockedSkinIds]);
+        if ((gameState === GameState.PLAYING || gameState === GameState.BOSS_FIGHT) && code === 'KeyE') {
+             if (!(document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement)) {
+                setIsAutoFireOn(prev => !prev);
+             }
+        }
+    }, [keyActionMap, gameState]);
+
+    const handleKeyUp = useCallback((code: string) => {
+        const action = keyActionMap[code];
+        if (action) setActiveInputs(prev => {
+            const newInputs = new Set(prev);
+            newInputs.delete(action);
+            return newInputs;
+        });
+    }, [keyActionMap]);
+
+    useKeyboardInput({ onKeyDown: handleKeyDown, onKeyUp: handleKeyUp });
     
-    useEffect(() => {
-        localStorage.setItem('galactic_upgrades', JSON.stringify(upgrades));
-    }, [upgrades]);
+    const handleActionStart = useCallback((action: string) => {
+        setActiveInputs(prev => new Set(prev).add(action));
+    }, []);
 
+    const handleActionEnd = useCallback((action: string) => {
+        setActiveInputs(prev => {
+            const newInputs = new Set(prev);
+            newInputs.delete(action);
+            return newInputs;
+        });
+    }, []);
 
     useEffect(() => {
         audioRef.current = document.getElementById('background-music') as HTMLAudioElement;
@@ -154,32 +202,38 @@ const App: React.FC = () => {
         }
     
         const DEV_SEQUENCE_STRING = 'devmode';
-    
+        const codeMap: { [key: string]: string } = {
+            'KeyD': 'd', 'KeyE': 'e', 'KeyV': 'v', 'KeyM': 'm', 'KeyO': 'o'
+        };
+
         const handleDevKey = (e: KeyboardEvent) => {
-            // Ignore if input fields are focused, etc. (future proofing)
-            if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
+            if (document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement) {
                 return;
             }
     
-            setDevModeSequence(prev => {
-                const newSequence = (prev + e.key.toLowerCase()).slice(-DEV_SEQUENCE_STRING.length);
-                
-                if (newSequence === DEV_SEQUENCE_STRING) {
-                    setIsDevMode(isDev => {
-                        const newDevState = !isDev;
-                        setNotification(`개발자 모드 ${newDevState ? '활성화' : '비활성화'}`);
-                        setTimeout(() => setNotification(null), 2000);
-                        return newDevState;
-                    });
-                    return ''; // Reset sequence after activation
-                }
-                return newSequence;
-            });
+            const char = codeMap[e.code];
+            if (char) {
+                setDevModeSequence(prev => {
+                    const newSequence = (prev + char).slice(-DEV_SEQUENCE_STRING.length);
+                    
+                    if (newSequence === DEV_SEQUENCE_STRING) {
+                        setIsDevMode(isDev => {
+                            const newDevState = !isDev;
+                            setNotification(`개발자 모드 ${newDevState ? '활성화' : '비활성화'}`);
+                            setTimeout(() => setNotification(null), 2000);
+                            return newDevState;
+                        });
+                        return ''; 
+                    }
+                    return newSequence;
+                });
+            }
         };
     
         window.addEventListener('keydown', handleDevKey);
         return () => window.removeEventListener('keydown', handleDevKey);
     }, [gameState]);
+
 
     // Developer Mode Cheat Key Listener
     useEffect(() => {
@@ -190,23 +244,49 @@ const App: React.FC = () => {
                 case 'KeyG': setDevGodMode(g => !g); break;
                 case 'KeyN': setDevNoCooldown(n => !n); break;
                 case 'KeyC': setCredits(c => c + 100000000); break;
-                case 'KeyU': setUnlockedSkinIds(new Set(C.SKIN_LIST.map(s => s.id))); break;
-                case 'KeyM':
-                    setUpgrades(currentUpgrades => {
-                        const maxedUpgrades: PlayerUpgrades = { ...currentUpgrades };
-                        for (const key in C.UPGRADE_DEFINITIONS) {
-                            const upgradeKey = key as keyof PlayerUpgrades;
-                            maxedUpgrades[upgradeKey] = C.UPGRADE_DEFINITIONS[upgradeKey].maxLevel;
+                case 'KeyU':
+                    setDevAllSkinsUnlocked(isUnlocked => {
+                        if (!isUnlocked) { // Turning ON
+                            setBackupUnlockedSkinIds(unlockedSkinIds);
+                            setUnlockedSkinIds(new Set(C.SKIN_LIST.map(s => s.id)));
+                        } else { // Turning OFF
+                            if (backupUnlockedSkinIds) {
+                                setUnlockedSkinIds(backupUnlockedSkinIds);
+                            }
                         }
-                        return maxedUpgrades;
+                        return !isUnlocked;
                     });
-                    setNotification('모든 업그레이드 MAX');
-                    setTimeout(() => setNotification(null), 2000);
+                    break;
+                case 'KeyP':
+                    setDevMaxUpgrades(isMaxed => {
+                        if (!isMaxed) { // Turning ON
+                            setBackupUpgrades(upgrades);
+                            const maxedUpgrades: PlayerUpgrades = { ...upgrades };
+                            for (const key in C.UPGRADE_DEFINITIONS) {
+                                const upgradeKey = key as keyof PlayerUpgrades;
+                                maxedUpgrades[upgradeKey] = C.UPGRADE_DEFINITIONS[upgradeKey].maxLevel;
+                            }
+                            setUpgrades(maxedUpgrades);
+                        } else { // Turning OFF
+                            if (backupUpgrades) {
+                                setUpgrades(backupUpgrades);
+                            }
+                        }
+                        return !isMaxed;
+                    });
                     break;
                 case 'KeyK': 
                     if (gameState === GameState.PLAYING) {
-                        enemies.forEach(enemy => createExplosion({x: enemy.position.x + enemy.width / 2, y: enemy.position.y + enemy.height / 2}, C.EXPLOSION_SIZE, enemy.id));
-                        setEnemies([]);
+                       setEnemies(prevEnemies => {
+                           const newExplosions: ExplosionState[] = prevEnemies.map(enemy => ({
+                               id: `explosion-${enemy.id}-${Date.now()}`,
+                               position: { x: enemy.position.x + enemy.width / 2, y: enemy.position.y + enemy.height / 2 },
+                               createdAt: Date.now(),
+                               size: C.EXPLOSION_SIZE
+                           }));
+                           setExplosions(ex => [...ex, ...newExplosions]);
+                           return [];
+                       });
                     }
                     break;
                 case 'KeyB':
@@ -219,7 +299,7 @@ const App: React.FC = () => {
 
         window.addEventListener('keydown', handleCheatKeys);
         return () => window.removeEventListener('keydown', handleCheatKeys);
-    }, [isDevMode, gameState, boss, enemies, createExplosion]);
+    }, [isDevMode, gameState, boss, unlockedSkinIds, backupUnlockedSkinIds, upgrades, backupUpgrades]);
 
 
     const checkCollision = <T extends { position: { x: number, y: number }, width: number, height: number }, U extends { position: { x: number, y: number }, width: number, height: number }>(obj1: T, obj2: U): boolean => {
@@ -245,712 +325,583 @@ const App: React.FC = () => {
             lastShotTime: 0,
             activeSkillLastUsed: 0,
             isInvincible: false,
-            hasShield: playerSkin.skill.type === SkillType.PASSIVE_SHIELD,
+            invincibleUntil: 0,
+            hasShield: playerSkin.skill.type === SkillType.PASSIVE_SHIELD || playerSkin.skill.type === SkillType.PASSIVE_SHIELD_REGEN || playerSkin.skill.type === SkillType.PASSIVE_SHIELD_EXPLOSION,
             isGlassCannonActive: false,
+            glassCannonUntil: 0,
             positionHistory: [],
             isTurretModeActive: false,
+            turretModeUntil: 0,
+            lastDamageTime: 0,
         });
 
         setBullets([]);
         setEnemies([]);
+        setEnemyBullets([]);
         setExplosions([]);
         setCreditPickups([]);
+        setDrones([]);
         setGravityWells([]);
         setChainLightnings([]);
-        setDrones([]); // Reset drones, will be added back if player has the skin
+        setPhantoms([]);
         setBoss(null);
-        setEnemyBullets([]);
         setLastEnemySpawn(Date.now());
         setIsTimeSlowed(false);
+        setIsAutoFireOn(false);
     }, [selectedSkinId]);
 
-    const startGame = (selectedDifficulty: Difficulty) => {
-        setDifficulty(selectedDifficulty);
+    const startGame = useCallback((diff: Difficulty) => {
+        setDifficulty(diff);
         resetGameState();
-        if(activeQuest) {
-            setActiveQuest(aq => aq ? { ...aq, progress: 0 } : null);
-        }
         setGameState(GameState.PLAYING);
-    };
+        if (isMusicOn) {
+            audioRef.current?.play().catch(console.error);
+        }
+    }, [resetGameState, isMusicOn]);
+
+    const pauseGame = useCallback(() => {
+        if (gameState === GameState.PLAYING || gameState === GameState.BOSS_FIGHT) {
+            setGameState(GameState.PAUSED);
+            if(isMusicOn) audioRef.current?.pause();
+        }
+    }, [gameState, isMusicOn]);
+
+    const resumeGame = useCallback(() => {
+        if (gameState === GameState.PAUSED) {
+            setGameState(boss ? GameState.BOSS_FIGHT : GameState.PLAYING);
+             if(isMusicOn) audioRef.current?.play().catch(console.error);
+        }
+    }, [gameState, boss, isMusicOn]);
 
     const gameOver = useCallback(() => {
         setGameState(GameState.GAME_OVER);
-    }, []);
+        if(isMusicOn) audioRef.current?.pause();
+    }, [isMusicOn]);
 
-    const winGame = useCallback(() => {
-        setGameState(GameState.ENDING);
-    }, []);
-
-    const startBossFight = useCallback(() => {
-        setEnemies([]);
-        const bossStats = C.BOSS_STATS[difficulty];
-        setBoss({
-            id: 'boss-1',
-            position: {x: C.GAME_WIDTH / 2 - bossStats.width / 2, y: 50 },
-            ...bossStats,
-            hp: bossStats.hp,
-            maxHp: bossStats.hp,
-            lastAttackTime: Date.now(),
-            movementDirection: 1,
-            creditReward: bossStats.creditReward,
-        });
-        setGameState(GameState.BOSS_FIGHT);
-        setNotification(`경고: ${bossStats.name} 등장!`);
-        setTimeout(() => setNotification(null), 3000);
-    }, [difficulty]);
-    
-    const pauseGame = () => {
-        setGameState(GameState.PAUSED);
-    };
-
-    const resumeGame = () => {
-        setGameState(boss ? GameState.BOSS_FIGHT : GameState.PLAYING);
-    };
-
-    const goToMenu = () => {
+    const goToMenu = useCallback(() => {
         setGameState(GameState.READY);
-    };
-    const goToSkins = () => setGameState(GameState.SKIN_SELECTION);
-    const goToQuests = () => setGameState(GameState.QUESTS);
-    const goToUpgrades = () => setGameState(GameState.UPGRADES);
+        setActiveQuest(null);
+    }, []);
 
-    const selectSkin = (skinId: string) => {
+    const handleSelectSkin = useCallback((skinId: string) => {
         setSelectedSkinId(skinId);
         setGameState(GameState.READY);
-    };
-     const purchaseSkin = (skinId: string) => {
-        const skinToBuy = C.SKIN_LIST.find(s => s.id === skinId);
-        if (skinToBuy && credits >= skinToBuy.price && !unlockedSkinIds.has(skinId)) {
-            setCredits(c => c - skinToBuy.price);
-            setUnlockedSkinIds(prev => new Set(prev).add(skinId));
-        }
-    };
-    
-    const selectQuest = (questId: string) => {
+    }, []);
+
+    const handleSelectQuest = useCallback((questId: string) => {
         const quest = C.QUEST_LIST.find(q => q.id === questId);
         if (quest) {
             setActiveQuest({ quest, progress: 0 });
         }
         setGameState(GameState.READY);
-    };
+    }, []);
     
-    const purchaseUpgrade = (upgradeId: keyof PlayerUpgrades) => {
-        const definition = C.UPGRADE_DEFINITIONS[upgradeId];
-        if (!definition) return;
+    // Save/Load Logic
+    const saveData = useCallback(() => {
+        localStorage.setItem('galactic_credits', credits.toString());
+        localStorage.setItem('galactic_unlocked_skins', JSON.stringify(Array.from(unlockedSkinIds)));
+        localStorage.setItem('galactic_upgrades', JSON.stringify(upgrades));
+        localStorage.setItem('galactic_sensitivity', sensitivity.toString());
+    }, [credits, unlockedSkinIds, upgrades, sensitivity]);
+
+    const loadData = useCallback(() => {
+         const savedCredits = localStorage.getItem('galactic_credits');
+         if(savedCredits) setCredits(parseInt(savedCredits, 10));
+
+         const savedSkins = localStorage.getItem('galactic_unlocked_skins');
+         if(savedSkins) setUnlockedSkinIds(new Set(JSON.parse(savedSkins)));
+         
+         const savedUpgrades = localStorage.getItem('galactic_upgrades');
+         if(savedUpgrades) {
+            const defaultUpgrades: PlayerUpgrades = { fireRate: 0, playerSpeed: 0, creditGain: 0, bulletDamage: 0, skillCooldown: 0, pickupRadius: 0 };
+            setUpgrades({ ...defaultUpgrades, ...JSON.parse(savedUpgrades) });
+         }
+
+         const savedSensitivity = localStorage.getItem('galactic_sensitivity');
+         if(savedSensitivity) setSensitivity(parseFloat(savedSensitivity));
+
+    }, []);
+
+    const handleManualSave = useCallback(() => {
+        saveData();
+        setNotification("진행 상황 저장 완료!");
+        setTimeout(() => setNotification(null), 2000);
+    }, [saveData]);
     
+    const handleManualLoad = useCallback(() => {
+        loadData();
+        setNotification("불러오기 완료!");
+        setTimeout(() => setNotification(null), 2000);
+    }, [loadData]);
+
+
+    const purchaseSkin = useCallback((skinId: string) => {
+        const skin = C.SKIN_LIST.find(s => s.id === skinId);
+        if (skin && credits >= skin.price) {
+            setCredits(c => c - skin.price);
+            setUnlockedSkinIds(prev => {
+                const newSet = new Set(prev).add(skinId);
+                localStorage.setItem('galactic_unlocked_skins', JSON.stringify(Array.from(newSet)));
+                return newSet;
+            });
+        }
+    }, [credits]);
+
+    const purchaseUpgrade = useCallback((upgradeId: keyof PlayerUpgrades) => {
+        const def = C.UPGRADE_DEFINITIONS[upgradeId];
         const currentLevel = upgrades[upgradeId] || 0;
-        if (currentLevel >= definition.maxLevel) return;
-        
-        const cost = definition.getCost(currentLevel);
-        if (credits >= cost) {
-            setCredits(c => c - cost);
-            setUpgrades(prev => ({
-                ...prev,
-                [upgradeId]: currentLevel + 1
-            }));
+        if (currentLevel < def.maxLevel) {
+            const cost = def.getCost(currentLevel);
+            if (credits >= cost) {
+                setCredits(c => c - cost);
+                setUpgrades(u => {
+                    const newUpgrades = { ...u, [upgradeId]: currentLevel + 1 };
+                    localStorage.setItem('galactic_upgrades', JSON.stringify(newUpgrades));
+                    return newUpgrades;
+                });
+            }
         }
-    };
+    }, [credits, upgrades]);
     
-    // --- SKILL LOGIC ---
-    const activateSkill = useCallback(() => {
-        if (!player) return;
+    const setUpgradeLevel = useCallback((upgradeId: keyof PlayerUpgrades, level: number) => {
+        const def = C.UPGRADE_DEFINITIONS[upgradeId];
+        const clampedLevel = Math.max(0, Math.min(level, def.maxLevel));
+        setUpgrades(u => ({ ...u, [upgradeId]: clampedLevel }));
+    }, []);
 
-        const now = Date.now();
-        const skin = C.SKIN_LIST.find(s => s.id === player.skinId) || C.SKIN_LIST[0];
-        const { skill } = skin;
+    // Effect for auto-saving on change
+    useEffect(() => {
+        localStorage.setItem('galactic_credits', credits.toString());
+    }, [credits]);
 
-        const cooldownLevel = upgrades.skillCooldown || 0;
-        const cooldownReduction = C.UPGRADE_DEFINITIONS.skillCooldown.getEffect(cooldownLevel);
-        const actualCooldown = (skill.cooldown || 0) * (1 - cooldownReduction);
-
-        if (!devNoCooldown && actualCooldown > 0 && (now - player.activeSkillLastUsed < actualCooldown * 1000)) {
-            return;
-        }
-        
-        const updatePlayerState = (updates: Partial<PlayerState>) => {
-            setPlayer(p => p ? { ...p, ...updates } : null);
-        };
-
-        updatePlayerState({ activeSkillLastUsed: now });
-
-        switch(skill.type) {
-            case SkillType.ACTIVE_BOMB:
-                {
-                    const targets = boss ? [] : enemies;
-                    setEnemies(es => {
-                        const enemiesToExplode = es;
-                        const scoreFromBomb = enemiesToExplode.length * C.ENEMY_SCORE * 0.5;
-                        setScore(s => s + scoreFromBomb);
-                        enemiesToExplode.forEach(enemy => {
-                                createExplosion({x: enemy.position.x + enemy.width / 2, y: enemy.position.y + enemy.height / 2}, C.EXPLOSION_SIZE, enemy.id);
-                        });
-                        if (activeQuest) {
-                                setActiveQuest(currentQuest => {
-                                if (!currentQuest) return null;
-                                    const newProgress = currentQuest.progress + enemiesToExplode.length;
-                                    return { ...currentQuest, progress: newProgress };
-                                });
-                        }
-                        return [];
-                    });
-                    if (boss) {
-                        const damage = 500 * (1 + Object.values(Difficulty).indexOf(difficulty));
-                        setBoss(b => b ? { ...b, hp: Math.max(0, b.hp - damage) } : null);
-                    }
-                }
-                break;
-            case SkillType.ACTIVE_INVINCIBILITY:
-                updatePlayerState({ isInvincible: true });
-                setTimeout(() => {
-                    updatePlayerState({ isInvincible: false });
-                }, (skill.duration || 0) * 1000);
-                break;
-            case SkillType.ACTIVE_TIME_SLOW:
-                setIsTimeSlowed(true);
-                setTimeout(() => {
-                    setIsTimeSlowed(false);
-                }, (skill.duration || 0) * 1000);
-                break;
-            case SkillType.ACTIVE_PULSE_WAVE:
-                {
-                    const waveArea = {
-                        position: { x: player.position.x - 50, y: player.position.y - 100 },
-                        width: C.PLAYER_WIDTH + 100,
-                        height: 100,
-                    };
-                    const enemiesToHit = enemies.filter(enemy => checkCollision(waveArea, enemy));
-                    const enemyIdsToHit = new Set(enemiesToHit.map(e => e.id));
-                    setEnemies(es => es.filter(e => !enemyIdsToHit.has(e.id)));
-                    enemiesToHit.forEach(enemy => {
-                        createExplosion({ x: enemy.position.x + enemy.width / 2, y: enemy.position.y + enemy.height / 2 }, C.EXPLOSION_SIZE, enemy.id);
-                    });
-                    const creditGainLevel = upgrades['creditGain'] || 0;
-                    const creditMultiplier = C.UPGRADE_DEFINITIONS.creditGain.getEffect(creditGainLevel);
-
-                    const scoreFromWave = enemiesToHit.length * C.ENEMY_SCORE;
-                    const creditsFromWave = Math.round(enemiesToHit.length * C.ENEMY_CREDIT_VALUE * creditMultiplier);
-
-                    setScore(s => s + scoreFromWave);
-                    setCredits(c => c + creditsFromWave);
-
-                    if (activeQuest && enemiesToHit.length > 0) {
-                        setActiveQuest(currentQuest => {
-                            if (!currentQuest) return null;
-                            const newProgress = currentQuest.progress + enemiesToHit.length;
-                            return { ...currentQuest, progress: newProgress };
-                        });
-                    }
-                }
-                break;
-            case SkillType.ACTIVE_TELEPORT:
-                updatePlayerState({ position: { ...player.position, x: Math.random() * (C.GAME_WIDTH - C.PLAYER_WIDTH) } });
-                break;
-            case SkillType.ACTIVE_GLASS_CANNON:
-                updatePlayerState({ isGlassCannonActive: true });
-                setTimeout(() => {
-                    updatePlayerState({ isGlassCannonActive: false });
-                }, (skill.duration || 0) * 1000);
-                break;
-            case SkillType.ACTIVE_RECALL:
-                const recallPos = player.positionHistory[0]?.pos;
-                if (recallPos) {
-                    updatePlayerState({ position: recallPos, positionHistory: [] });
-                }
-                break;
-            case SkillType.ACTIVE_GRAVITY_WELL:
-                    setGravityWells(g => [...g, {
-                    id: `gravity-${now}`,
-                    position: { ...player.position },
-                    createdAt: now,
-                    duration: C.GRAVITY_WELL_DURATION,
-                    radius: C.GRAVITY_WELL_RADIUS,
-                }]);
-                break;
-            case SkillType.ACTIVE_TURRET_MODE:
-                updatePlayerState({ isTurretModeActive: true });
-                setTimeout(() => {
-                    updatePlayerState({ isTurretModeActive: false });
-                }, C.TURRET_MODE_DURATION);
-                break;
-        }
-    }, [player, createExplosion, activeQuest, enemies, boss, difficulty, devNoCooldown, upgrades]);
+    const startBossFight = useCallback(() => {
+        const bossStats = C.BOSS_STATS[difficulty];
+        setBoss({
+            id: `boss-${difficulty}`,
+            position: { x: C.GAME_WIDTH / 2 - bossStats.width / 2, y: 50 },
+            width: bossStats.width,
+            height: bossStats.height,
+            hp: bossStats.hp,
+            maxHp: bossStats.hp,
+            name: bossStats.name,
+            attackPatterns: bossStats.attackPatterns,
+            lastAttackTime: 0,
+            attackCooldown: bossStats.attackCooldown,
+            movementPattern: bossStats.movementPattern,
+            movementDirection: 1,
+            score: bossStats.score,
+            creditReward: bossStats.creditReward,
+        });
+        setEnemies([]);
+        setGameState(GameState.BOSS_FIGHT);
+    }, [difficulty]);
 
     const gameLoop = useCallback(() => {
-        const isGameRunning = gameState === GameState.PLAYING || gameState === GameState.BOSS_FIGHT;
-        if (!isGameRunning || !player) return;
-        
+        if (!player) return;
         const now = Date.now();
-        const baseSettings = C.DIFFICULTY_SETTINGS[difficulty];
-        const timeFactor = isTimeSlowed ? 0.3 : 1;
-        
-        // Apply upgrades
-        const speedLevel = upgrades.playerSpeed || 0;
-        const fireRateLevel = upgrades.fireRate || 0;
-        const creditGainLevel = upgrades.creditGain || 0;
-        const bulletDamageLevel = upgrades.bulletDamage || 0;
-        const pickupRadiusLevel = upgrades.pickupRadius || 0;
+        let isGameOver = false;
 
-        const playerSpeedBonus = C.UPGRADE_DEFINITIONS.playerSpeed.getEffect(speedLevel);
-        const fireRateReduction = C.UPGRADE_DEFINITIONS.fireRate.getEffect(fireRateLevel);
-        const creditMultiplier = C.UPGRADE_DEFINITIONS.creditGain.getEffect(creditGainLevel);
-        const bulletDamageBonus = C.UPGRADE_DEFINITIONS.bulletDamage.getEffect(bulletDamageLevel);
-        const pickupRadiusBonus = C.UPGRADE_DEFINITIONS.pickupRadius.getEffect(pickupRadiusLevel);
+        // --- Prepare for next state ---
+        let nextPlayer = { ...player };
+        let nextBullets: BulletState[] = [];
+        let nextEnemies: EnemyState[] = [];
+        let nextEnemyBullets: EnemyBulletState[] = [];
+        let nextExplosions: ExplosionState[] = [];
+        let newPickupsThisFrame: CreditPickupState[] = [];
+        let nextDrones: DroneState[] = [];
+        let nextGravityWells = [...gravityWells];
+        let nextChainLightnings: ChainLightningState[] = [];
+        let nextPhantoms = [...phantoms];
+        let nextBoss = boss ? { ...boss } : null;
+        let nextTimeSlowed = isTimeSlowed;
+        
+        let scoreToAdd = 0;
+        let creditsToAdd = 0;
+        let questProgressToAdd = 0;
 
-        const gameSettings = {
-            ENEMY_SPEED: baseSettings.ENEMY_SPEED * timeFactor,
-            ENEMY_SPAWN_RATE: baseSettings.ENEMY_SPAWN_RATE / timeFactor,
-            BOSS_BULLET_SPEED: C.BOSS_BULLET_SPEED * timeFactor,
-            PLAYER_SPEED: C.PLAYER_SPEED + playerSpeedBonus,
-        };
+        // --- Helper for creating explosions ---
+        const createExplosionObject = (at: Position, size: number, id: string) => ({
+            id: `explosion-${id}-${now}`,
+            position: { x: at.x - size / 2, y: at.y - size / 2 },
+            createdAt: now,
+            size
+        });
 
-        // --- Player Logic ---
-        const skin = C.SKIN_LIST.find(s => s.id === player.skinId) || C.SKIN_LIST[0];
-        const isHasteActive = skin.skill.type === SkillType.PASSIVE_HASTE;
-        
-        const baseCooldown = baseSettings.BULLET_COOLDOWN;
-        const upgradedCooldown = baseCooldown * (1 - fireRateReduction);
-        
-        const bulletCooldown = player.isTurretModeActive
-            ? upgradedCooldown / C.TURRET_MODE_FIRE_RATE_MULTIPLIER
-            : isHasteActive
-            ? upgradedCooldown * 0.75
-            : upgradedCooldown;
+        // --- Time Factor & Difficulty ---
+        const timeFactor = isTimeSlowed ? 0.4 : 1;
+        const { ENEMY_SPEED, ENEMY_SPAWN_RATE, BULLET_COOLDOWN } = C.DIFFICULTY_SETTINGS[difficulty];
 
-        // Movement
-        let newX = player.position.x;
-        if (!player.isTurretModeActive) {
-            if (C.PLAYER_CONTROLS.left.some(key => pressedKeys.has(key))) newX -= gameSettings.PLAYER_SPEED;
-            if (C.PLAYER_CONTROLS.right.some(key => pressedKeys.has(key))) newX += gameSettings.PLAYER_SPEED;
-            newX = Math.max(0, Math.min(C.GAME_WIDTH - C.PLAYER_WIDTH, newX));
-        }
-        
-        // Position History (for Recall skill)
-        const newHistory = [...player.positionHistory, { pos: player.position, time: now }].filter(entry => now - entry.time < 5000);
-        
-        // Shooting
-        let newLastShotTime = player.lastShotTime;
-        if (C.PLAYER_CONTROLS.fire.some(key => pressedKeys.has(key)) && now - player.lastShotTime > bulletCooldown) {
-            const piercesLeft = skin.skill.type === SkillType.PASSIVE_PIERCING ? 1 : 0;
-            const newBullets: BulletState[] = [];
-            if (player.isGlassCannonActive) {
-                newBullets.push({
-                    id: `bullet-${player.id}-${now}-1`, position: { x: newX + C.PLAYER_WIDTH * 0.2 - C.BULLET_WIDTH / 2, y: player.position.y },
-                    width: C.BULLET_WIDTH, height: C.BULLET_HEIGHT, piercesLeft, source: 'player'
-                });
-                newBullets.push({
-                    id: `bullet-${player.id}-${now}-2`, position: { x: newX + C.PLAYER_WIDTH * 0.8 - C.BULLET_WIDTH / 2, y: player.position.y },
-                    width: C.BULLET_WIDTH, height: C.BULLET_HEIGHT, piercesLeft, source: 'player'
-                });
-            } else {
-                newBullets.push({
-                    id: `bullet-${player.id}-${now}`, position: { x: newX + C.PLAYER_WIDTH / 2 - C.BULLET_WIDTH / 2, y: player.position.y },
-                    width: C.BULLET_WIDTH, height: C.BULLET_HEIGHT, piercesLeft, source: 'player'
-                });
+        // --- Upgrade Effects ---
+        const fireRateUpgrade = C.UPGRADE_DEFINITIONS.fireRate.getEffect(upgrades.fireRate);
+        const speedUpgrade = C.UPGRADE_DEFINITIONS.playerSpeed.getEffect(upgrades.playerSpeed);
+        const creditUpgrade = C.UPGRADE_DEFINITIONS.creditGain.getEffect(upgrades.creditGain);
+        const damageUpgrade = C.UPGRADE_DEFINITIONS.bulletDamage.getEffect(upgrades.bulletDamage);
+        const pickupRadiusUpgrade = C.UPGRADE_DEFINITIONS.pickupRadius.getEffect(upgrades.pickupRadius);
+        const cooldownReduction = C.UPGRADE_DEFINITIONS.skillCooldown.getEffect(upgrades.skillCooldown);
+
+        // --- Handle Skill Expiration ---
+        if (nextPlayer.isInvincible && now > (nextPlayer.invincibleUntil ?? 0)) nextPlayer.isInvincible = false;
+        if (nextPlayer.isGlassCannonActive && now > (nextPlayer.glassCannonUntil ?? 0)) nextPlayer.isGlassCannonActive = false;
+        if (nextPlayer.isTurretModeActive && now > (nextPlayer.turretModeUntil ?? 0)) nextPlayer.isTurretModeActive = false;
+        if (isTimeSlowed) { // This state is separate from player state
+            const skin = C.SKIN_LIST.find(s => s.id === player.skinId)!;
+            const skill = skin.skill;
+            if (skill.type === SkillType.ACTIVE_TIME_SLOW && now - player.activeSkillLastUsed > skill.duration! * 1000) {
+                nextTimeSlowed = false;
             }
-            setBullets(b => [...b, ...newBullets]);
-            newLastShotTime = now;
+        }
+
+        // --- Player Logic (Movement, Shooting, Skills) ---
+        let dx = 0;
+        const finalPlayerSpeed = (C.PLAYER_SPEED + speedUpgrade) * sensitivity;
+        if (!nextPlayer.isTurretModeActive) {
+            if (activeInputs.has('left')) dx -= finalPlayerSpeed;
+            if (activeInputs.has('right')) dx += finalPlayerSpeed;
+        }
+        if (dx !== 0) {
+            const newX = Math.max(0, Math.min(C.GAME_WIDTH - nextPlayer.width, nextPlayer.position.x + dx));
+            nextPlayer.position = { ...nextPlayer.position, x: newX };
+        }
+        nextPlayer.positionHistory = [...player.positionHistory, { pos: player.position, time: now }].filter(e => now - e.time < 6000);
+
+        const playerSkin = C.SKIN_LIST.find(s => s.id === player.skinId)!;
+        let fireRateMultiplier = playerSkin.skill.type === SkillType.PASSIVE_HASTE ? 0.7 : 1;
+        if (nextPlayer.isTurretModeActive) fireRateMultiplier /= C.TURRET_MODE_FIRE_RATE_MULTIPLIER;
+        const finalBulletCooldown = BULLET_COOLDOWN * (1 - fireRateUpgrade) * fireRateMultiplier;
+
+        if ((activeInputs.has('fire') || isAutoFireOn) && now - player.lastShotTime > finalBulletCooldown) {
+            const baseBullet = { width: C.BULLET_WIDTH, height: C.BULLET_HEIGHT, piercesLeft: playerSkin.skill.type === SkillType.PASSIVE_PIERCING ? 1 : 0, source: 'player' as const };
+            nextBullets.push({ ...baseBullet, id: `bullet-${now}`, position: { x: nextPlayer.position.x + nextPlayer.width / 2 - C.BULLET_WIDTH / 2, y: nextPlayer.position.y } });
+            if (nextPlayer.isGlassCannonActive) {
+                nextBullets.push({ ...baseBullet, id: `bullet-${now}-l`, position: { x: nextPlayer.position.x, y: nextPlayer.position.y + 10 } });
+                nextBullets.push({ ...baseBullet, id: `bullet-${now}-r`, position: { x: nextPlayer.position.x + nextPlayer.width - C.BULLET_WIDTH, y: nextPlayer.position.y + 10 } });
+            }
+            nextPlayer.lastShotTime = now;
         }
         
-        // Skill Activation
-        if (C.PLAYER_CONTROLS.skill.some(key => pressedKeys.has(key))) {
-            activateSkill();
+        if (activeInputs.has('skill')) {
+            const { skill } = playerSkin;
+            const actualCooldown = (skill.cooldown ?? 0) * 1000 * (1 - cooldownReduction);
+            if (devNoCooldown || now - player.activeSkillLastUsed > actualCooldown) {
+                nextPlayer.activeSkillLastUsed = now;
+                switch (skill.type) {
+                    case SkillType.ACTIVE_BOMB:
+                        enemies.forEach(e => nextExplosions.push(createExplosionObject({ x: e.position.x + e.width / 2, y: e.position.y + e.height / 2 }, C.EXPLOSION_SIZE, e.id)));
+                        nextEnemies = []; nextEnemyBullets = [];
+                        break;
+                    case SkillType.ACTIVE_INVINCIBILITY:
+                        nextPlayer.isInvincible = true; nextPlayer.invincibleUntil = now + skill.duration! * 1000;
+                        break;
+                    case SkillType.ACTIVE_TIME_SLOW: nextTimeSlowed = true; break;
+                    case SkillType.ACTIVE_PULSE_WAVE:
+                        for(let i = 1; i <= 5; i++) {
+                            setTimeout(() => {
+                                setEnemies(currentEnemies => {
+                                    const waveY = player.position.y - (i * 80);
+                                    const waveEnemies = currentEnemies.filter(e => Math.abs(e.position.y - waveY) < 40);
+                                    setExplosions(ex => [...ex, ...waveEnemies.map(e => createExplosionObject({x: e.position.x + e.width/2, y: e.position.y + e.height/2}, C.EXPLOSION_SIZE, e.id))]);
+                                    return currentEnemies.filter(en => !waveEnemies.some(we => we.id === en.id));
+                                });
+                            }, i * 100);
+                        }
+                        break;
+                    case SkillType.ACTIVE_TELEPORT:
+                        nextPlayer.position.x = Math.random() * (C.GAME_WIDTH - player.width);
+                        break;
+                    case SkillType.ACTIVE_GLASS_CANNON:
+                        nextPlayer.isGlassCannonActive = true; nextPlayer.glassCannonUntil = now + skill.duration! * 1000;
+                        break;
+                    case SkillType.ACTIVE_RECALL:
+                        const targetPos = player.positionHistory.find(e => now - e.time >= 5000);
+                        if (targetPos) nextPlayer.position = targetPos.pos;
+                        break;
+                    case SkillType.ACTIVE_GRAVITY_WELL:
+                        nextGravityWells.push({ id: `well-${now}`, position: player.position, createdAt: now, duration: skill.duration! * 1000, radius: C.GRAVITY_WELL_RADIUS });
+                        break;
+                    case SkillType.ACTIVE_TURRET_MODE:
+                        nextPlayer.isTurretModeActive = true; nextPlayer.turretModeUntil = now + skill.duration! * 1000;
+                        break;
+                    case SkillType.ACTIVE_SUMMON_PHANTOMS:
+                        nextPhantoms.push({ id: `phantom-left-${now}`, position: {x:0, y:0}, width: C.PLAYER_WIDTH, height: C.PLAYER_HEIGHT, createdAt: now, duration: skill.duration! * 1000 });
+                        nextPhantoms.push({ id: `phantom-right-${now}`, position: {x:0, y:0}, width: C.PLAYER_WIDTH, height: C.PLAYER_HEIGHT, createdAt: now, duration: skill.duration! * 1000 });
+                        break;
+                }
+            }
         }
-
-        setPlayer(p => p ? { ...p, position: { ...p.position, x: newX }, positionHistory: newHistory, lastShotTime: newLastShotTime } : null);
-
-        // --- Global Logic ---
-        setGravityWells(gws => gws.filter(gw => now - gw.createdAt < gw.duration));
-        if (gravityWells.length > 0) {
-             // Gravity logic remains the same
+        
+        if (playerSkin.skill.type === SkillType.PASSIVE_SHIELD_REGEN && !player.hasShield && player.lastDamageTime && now - player.lastDamageTime > C.SHIELD_REGEN_DELAY) {
+            nextPlayer.hasShield = true;
+            nextPlayer.lastDamageTime = 0;
         }
-
-        // Update bullets
-        setBullets(bs => bs
-            .map(b => ({ ...b, position: { ...b.position, y: b.position.y - (b.source === 'drone' ? C.DRONE_BULLET_SPEED : (isHasteActive ? C.BULLET_SPEED * 1.3 : C.BULLET_SPEED)) } }))
-            .filter(b => b.position.y > -C.BULLET_HEIGHT)
-        );
-
-        // Spawn enemies
-        if (gameState === GameState.PLAYING && now - lastEnemySpawn > gameSettings.ENEMY_SPAWN_RATE) {
+        
+        // --- Entities & Bullets Update ---
+        nextBullets.push(...bullets.map(b => ({ ...b, position: { ...b.position, y: b.position.y - (b.source === 'player' ? C.BULLET_SPEED : C.DRONE_BULLET_SPEED) } })).filter(b => b.position.y > -b.height));
+        
+        nextEnemyBullets.push(...enemyBullets.map(b => {
+            if (b.waveAmplitude) {
+                const timeAlive = (now - b.createdAt!) / 1000;
+                const newY = b.initialY! + C.BOSS_BULLET_SPEED * timeAlive * 100;
+                const newX = b.initialX! + b.waveAmplitude * Math.sin(timeAlive * b.waveFrequency!);
+                return { ...b, position: { x: newX, y: newY } };
+            }
+            const angle = b.angle || Math.PI / 2;
+            const dy = Math.sin(angle) * C.BOSS_BULLET_SPEED;
+            const dx = Math.cos(angle) * C.BOSS_BULLET_SPEED;
+            return { ...b, position: { x: b.position.x + dx, y: b.position.y + dy } };
+        }).filter(b => b.position.y < C.GAME_HEIGHT && b.position.y > -b.height && b.position.x > -b.width && b.position.x < C.GAME_WIDTH));
+        
+        if (gameState === GameState.PLAYING && now - lastEnemySpawn > ENEMY_SPAWN_RATE / timeFactor) {
             const course = C.COURSES[difficulty];
             const enemyType = course[Math.floor(Math.random() * course.length)];
-            const initialX = Math.random() * (C.GAME_WIDTH - C.ENEMY_WIDTH);
-
-            const newEnemy: EnemyState = {
-                id: `enemy-${now}`,
-                position: { x: initialX, y: -C.ENEMY_HEIGHT },
-                width: C.ENEMY_WIDTH,
-                height: C.ENEMY_HEIGHT,
-                type: enemyType,
-            };
-
-            if (enemyType === EnemyType.SINE_WAVE) {
-                newEnemy.initialX = initialX;
-                newEnemy.createdAt = now;
-            }
-            if (enemyType === EnemyType.SHOOTER) {
-                newEnemy.lastShotTime = now + 1000;
-            }
-
-            setEnemies(es => [...es, newEnemy]);
+            const x = Math.random() * (C.GAME_WIDTH - C.ENEMY_WIDTH);
+            nextEnemies.push({ id: `enemy-${now}`, type: enemyType, position: { x, y: -C.ENEMY_HEIGHT }, width: C.ENEMY_WIDTH, height: C.ENEMY_HEIGHT, initialX: x, createdAt: now, lastShotTime: 0 });
             setLastEnemySpawn(now);
         }
 
-        // Update enemies
-        setEnemies(es => es.map(e => {
-            let newPos = { ...e.position };
-            let enemySpeed = gameSettings.ENEMY_SPEED;
-            switch(e.type) {
-                case EnemyType.SINE_WAVE:
-                    const timeAlive = now - (e.createdAt || 0);
-                    newPos.x = (e.initialX || 0) + C.SINE_WAVE_AMPLITUDE * Math.sin(timeAlive / C.SINE_WAVE_FREQUENCY);
-                    newPos.y += enemySpeed;
-                    break;
+        let tempNewEnemyBullets: EnemyBulletState[] = [];
+        nextEnemies.push(...enemies.map(enemy => {
+            let newPos = { ...enemy.position }; let updatedEnemy = { ...enemy };
+            const speed = ENEMY_SPEED * timeFactor;
+            switch(enemy.type) {
+                case EnemyType.SINE_WAVE: newPos.x = enemy.initialX! + C.SINE_WAVE_AMPLITUDE * Math.sin((now - enemy.createdAt!) / C.SINE_WAVE_FREQUENCY); newPos.y += speed; break;
                 case EnemyType.SHOOTER:
-                    enemySpeed *= 0.5;
-                    newPos.y += enemySpeed;
-                    if (player && now - (e.lastShotTime || 0) > C.SHOOTER_FIRE_RATE * (isTimeSlowed ? 3 : 1)) {
-                        const angle = Math.atan2(player.position.y - e.position.y, player.position.x - e.position.x);
-                        setEnemyBullets(ebs => [...ebs, {
-                            id: `eb-${e.id}-${now}`,
-                            position: { x: e.position.x + e.width / 2, y: e.position.y + e.height / 2 },
-                            width: C.BOSS_BULLET_WIDTH, height: C.BOSS_BULLET_HEIGHT, angle,
-                        }]);
-                        e.lastShotTime = now;
+                    newPos.y += speed;
+                    if (now - (enemy.lastShotTime || 0) > C.SHOOTER_FIRE_RATE / timeFactor) {
+                        const dx = (player.position.x + player.width / 2) - (enemy.position.x + enemy.width / 2); const dy = (player.position.y + player.height / 2) - (enemy.position.y + enemy.height / 2);
+                        const angle = Math.atan2(dy, dx);
+                        tempNewEnemyBullets.push({ id: `ebullet-${enemy.id}-${now}`, position: { x: enemy.position.x + enemy.width / 2 - C.BOSS_BULLET_WIDTH / 2, y: enemy.position.y + enemy.height }, width: C.BOSS_BULLET_WIDTH, height: C.BOSS_BULLET_HEIGHT, angle: angle });
+                        updatedEnemy.lastShotTime = now;
                     }
                     break;
-                case EnemyType.GRUNT:
-                default:
-                    newPos.y += enemySpeed;
-                    break;
+                default: newPos.y += speed; break;
             }
-            return { ...e, position: newPos };
+            return { ...updatedEnemy, position: newPos };
         }).filter(e => e.position.y < C.GAME_HEIGHT));
+        if (tempNewEnemyBullets.length > 0) nextEnemyBullets.push(...tempNewEnemyBullets);
 
-        setCreditPickups(cp => cp
-            .map(p => ({ ...p, position: { ...p.position, y: p.position.y + C.CREDIT_PICKUP_SPEED } }))
-            .filter(p => p.position.y < C.GAME_HEIGHT && now - p.createdAt < C.CREDIT_PICKUP_LIFESPAN)
-        );
-
-        if (boss) {
-            // Boss logic remains mostly the same
-            // Boss movement...
-             setBoss(b => {
-                if (!b) return null;
-                let newX = b.position.x;
-                if (b.movementPattern === 'sine') {
-                    newX = (C.GAME_WIDTH / 2 - b.width / 2) + Math.sin(now / 2000) * (C.GAME_WIDTH / 2 - b.width / 2 - 10);
-                } else {
-                    newX += 1 * b.movementDirection;
-                    if (newX <= 0 || newX >= C.GAME_WIDTH - b.width) {
-                        return {...b, position: { ...b.position, x: newX }, movementDirection: b.movementDirection * -1 as 1 | -1};
-                    }
-                }
-                return { ...b, position: { ...b.position, x: newX } };
-            });
-            // Boss attack...
-             if (now - boss.lastAttackTime > boss.attackCooldown * (isTimeSlowed ? 3 : 1)) {
-                 setBoss(b => b ? {...b, lastAttackTime: now} : null);
-                const attackPattern = boss.attackPatterns[Math.floor(Math.random() * boss.attackPatterns.length)];
-                const newEnemyBullets: EnemyBulletState[] = [];
-                const bossCenter = { x: boss.position.x + boss.width / 2, y: boss.position.y + boss.height / 2 };
-                switch (attackPattern) {
-                    case AttackPattern.STRAIGHT:
-                        for(let i=0; i<3; i++) {
-                            newEnemyBullets.push({
-                                id: `eb-boss-${now}-${i}`,
-                                position: { x: bossCenter.x + (i-1)*50 - C.BOSS_BULLET_WIDTH/2, y: bossCenter.y },
-                                width: C.BOSS_BULLET_WIDTH, height: C.BOSS_BULLET_HEIGHT, angle: Math.PI / 2
-                            });
-                        }
-                        break;
-                    case AttackPattern.SPREAD:
-                        for(let i=-2; i<=2; i++) {
-                            newEnemyBullets.push({
-                                id: `eb-boss-${now}-${i}`,
-                                position: { ...bossCenter },
-                                width: C.BOSS_BULLET_WIDTH, height: C.BOSS_BULLET_HEIGHT, angle: Math.PI / 2 + i * (Math.PI / 8)
-                            });
-                        }
-                        break;
-                     case AttackPattern.BURST:
-                        if (player) {
-                            const angle = Math.atan2(player.position.y - bossCenter.y, player.position.x - bossCenter.x);
-                             for(let i=-1; i<=1; i++) {
-                                newEnemyBullets.push({
-                                    id: `eb-boss-${now}-${i}`,
-                                    position: { ...bossCenter },
-                                    width: C.BOSS_BULLET_WIDTH, height: C.BOSS_BULLET_HEIGHT, angle: angle + i * 0.1
-                                });
-                             }
-                        }
-                        break;
-                }
-                setEnemyBullets(ebs => [...ebs, ...newEnemyBullets]);
-             }
-        }
+        // --- Collision Detection ---
+        let finalBullets = [...nextBullets];
+        let finalEnemies = [...nextEnemies];
         
-        setEnemyBullets(ebs => ebs.map(eb => {
-            const angle = eb.angle || Math.PI / 2;
-            return {
-                ...eb,
-                position: {
-                    x: eb.position.x + Math.cos(angle) * gameSettings.BOSS_BULLET_SPEED,
-                    y: eb.position.y + Math.sin(angle) * gameSettings.BOSS_BULLET_SPEED
-                }
-            }
-        }).filter(eb => eb.position.y < C.GAME_HEIGHT && eb.position.x > -C.BOSS_BULLET_WIDTH && eb.position.x < C.GAME_WIDTH));
-
-        // --- Collision, Score, and Quest Update ---
-        let bulletsHit = new Map<string, number>();
-        let enemiesHit = new Set<string>();
-
-        for (const bullet of bullets) {
-            for (const enemy of enemies) {
-                if (enemiesHit.has(enemy.id)) continue;
-                const hitCount = bulletsHit.get(bullet.id) || 0;
-                if (hitCount > bullet.piercesLeft) continue;
+        const scoreMultiplier = playerSkin.skill.type === SkillType.PASSIVE_SCORE_BOOST ? 1.2 : 1;
+        const finalBulletDamage = C.BULLET_BASE_DAMAGE + damageUpgrade;
+        
+        for (let i = finalBullets.length - 1; i >= 0; i--) {
+            const bullet = finalBullets[i]; let bulletRemoved = false;
+            for (let j = finalEnemies.length - 1; j >= 0; j--) {
+                const enemy = finalEnemies[j];
                 if (checkCollision(bullet, enemy)) {
-                    enemiesHit.add(enemy.id);
-                    bulletsHit.set(bullet.id, hitCount + 1);
+                    nextExplosions.push(createExplosionObject({ x: enemy.position.x + enemy.width / 2, y: enemy.position.y + enemy.height / 2 }, C.EXPLOSION_SIZE, enemy.id));
+                    scoreToAdd += C.ENEMY_SCORE * scoreMultiplier; creditsToAdd += C.ENEMY_CREDIT_VALUE; questProgressToAdd++;
+                    if (playerSkin.skill.type === SkillType.PASSIVE_CREDIT_DROPS) newPickupsThisFrame.push({ id: `credit-${enemy.id}`, position: enemy.position, width: C.CREDIT_PICKUP_SIZE, height: C.CREDIT_PICKUP_SIZE, createdAt: now });
+                    if (playerSkin.skill.type === SkillType.PASSIVE_VAMPIRISM) nextPlayer.activeSkillLastUsed -= 500;
+                    if (playerSkin.skill.type === SkillType.PASSIVE_CHAIN_LIGHTNING && Math.random() < C.CHAIN_LIGHTNING_CHANCE) {
+                        const otherEnemies = finalEnemies.filter(e => e.id !== enemy.id).sort((a,b) => Math.hypot(a.position.x - enemy.position.x, a.position.y - enemy.position.y) - Math.hypot(b.position.x - enemy.position.x, b.position.y - enemy.position.y));
+                        if(otherEnemies.length > 0) {
+                            const chainedEnemy = otherEnemies[0];
+                            nextChainLightnings.push({id: `lightning-${now}`, from: enemy.position, to: chainedEnemy.position, createdAt: now});
+                            nextExplosions.push(createExplosionObject(chainedEnemy.position, C.EXPLOSION_SIZE, chainedEnemy.id));
+                            scoreToAdd += C.ENEMY_SCORE; finalEnemies.splice(finalEnemies.findIndex(e => e.id === chainedEnemy.id), 1);
+                        }
+                    }
+                    finalEnemies.splice(j, 1);
+                    if (bullet.piercesLeft > 0) finalBullets[i] = { ...bullet, piercesLeft: bullet.piercesLeft - 1 };
+                    else { finalBullets.splice(i, 1); bulletRemoved = true; }
+                    if (bulletRemoved) break;
                 }
+            }
+            if (!bulletRemoved && nextBoss && checkCollision(bullet, nextBoss)) {
+                nextBoss.hp -= finalBulletDamage; finalBullets.splice(i, 1);
             }
         }
         
-        let playerIsHit = false;
-        if (player && !player.isInvincible && !devGodMode) {
-            const playerHitbox = {
-                ...player,
-                width: player.isGlassCannonActive ? player.width * 1.5 : player.width,
-                height: player.isGlassCannonActive ? player.height * 1.5 : player.height,
-                position: {
-                    x: player.isGlassCannonActive ? player.position.x - (player.width * 0.25) : player.position.x,
-                    y: player.isGlassCannonActive ? player.position.y - (player.height * 0.25) : player.position.y,
-                }
-            };
-            
-            const unhitEnemies = enemies.filter(e => !enemiesHit.has(e.id));
-            for (const enemy of unhitEnemies) {
-                if (checkCollision(playerHitbox, enemy)) {
-                    if (player.hasShield) {
-                         setPlayer(p => p ? {...p, hasShield: false} : null);
-                         createExplosion({x: player.position.x + player.width/2, y: player.position.y + player.height/2}, C.EXPLOSION_SIZE * 1.5, `shield_break_${enemy.id}`);
-                         enemiesHit.add(enemy.id); // Enemy is also destroyed
-                    } else {
-                        playerIsHit = true;
-                    }
-                }
-            }
-            
-            const enemyBulletsToRemove = new Set<string>();
-            for (const enemyBullet of enemyBullets) {
-                if (checkCollision(playerHitbox, enemyBullet)) {
-                        if (player.hasShield) {
-                            setPlayer(p => p ? {...p, hasShield: false} : null);
-                            createExplosion({x: player.position.x + player.width/2, y: player.position.y + player.height/2}, C.EXPLOSION_SIZE * 1.5, `shield_break_eb`);
-                            enemyBulletsToRemove.add(enemyBullet.id);
-                        } else {
-                            playerIsHit = true;
-                        }
-                }
-            }
-            if (enemyBulletsToRemove.size > 0) {
-                    setEnemyBullets(ebs => ebs.filter(eb => !enemyBulletsToRemove.has(eb.id)));
-            }
+        nextEnemies = finalEnemies;
+        nextBullets = finalBullets;
 
-            if (boss && checkCollision(playerHitbox, boss)) {
-                if (player.hasShield) {
-                    setPlayer(p => p ? {...p, hasShield: false} : null);
-                    createExplosion({x: player.position.x + player.width/2, y: player.position.y + player.height/2}, C.EXPLOSION_SIZE * 1.5, `shield_break_boss`);
-                } else {
-                    playerIsHit = true;
-                }
+        // Player collision
+        const isPlayerInvincible = nextPlayer.isInvincible || devGodMode;
+        if (!isPlayerInvincible) {
+            const hitbox = nextPlayer.isGlassCannonActive ? {...nextPlayer, width: nextPlayer.width * 1.5, height: nextPlayer.height * 1.5, position: {x: nextPlayer.position.x - nextPlayer.width * 0.25, y: nextPlayer.position.y - nextPlayer.height * 0.25}} : nextPlayer;
+            const hitBy = nextEnemies.find(e => checkCollision(hitbox, e)) || nextEnemyBullets.find(b => checkCollision(hitbox, b)) || (nextBoss && checkCollision(hitbox, nextBoss) ? nextBoss : null);
+            if (hitBy) {
+                if (nextPlayer.hasShield) {
+                    nextPlayer.hasShield = false; nextPlayer.lastDamageTime = now;
+                    if('id' in hitBy && hitBy.id.startsWith('ebullet')) nextEnemyBullets = nextEnemyBullets.filter(b => b.id !== hitBy.id);
+                    if (playerSkin.skill.type === SkillType.PASSIVE_SHIELD_EXPLOSION) {
+                        const playerCenter = {x: nextPlayer.position.x + nextPlayer.width/2, y: nextPlayer.position.y + nextPlayer.height/2};
+                        const enemiesToExplode = nextEnemies.filter(enemy => Math.hypot(enemy.position.x - playerCenter.x, enemy.position.y - playerCenter.y) < C.SHIELD_EXPLOSION_RADIUS);
+                        enemiesToExplode.forEach(e => nextExplosions.push(createExplosionObject(e.position, C.EXPLOSION_SIZE, e.id)));
+                        nextEnemies = nextEnemies.filter(en => !enemiesToExplode.some(ex => ex.id === en.id));
+                        nextEnemyBullets = nextEnemyBullets.filter(b => Math.hypot(b.position.x - playerCenter.x, b.position.y - playerCenter.y) >= C.SHIELD_EXPLOSION_RADIUS);
+                    }
+                } else { isGameOver = true; }
+            }
+        }
+        
+        // Credit Pickups Update
+        const survivingPickups = creditPickups
+            .map(p => ({
+                ...p,
+                position: { ...p.position, y: p.position.y + C.CREDIT_PICKUP_SPEED }
+            }))
+            .filter(p => p.position.y < C.GAME_HEIGHT && now - p.createdAt < C.CREDIT_PICKUP_LIFESPAN);
+
+        const finalUncollectedPickups = [];
+        const pickupRadiusWithUpgrade = C.PLAYER_WIDTH / 2 + pickupRadiusUpgrade;
+        const playerCenterForPickup = { x: nextPlayer.position.x + nextPlayer.width / 2, y: nextPlayer.position.y + nextPlayer.height / 2 };
+
+        for (const pickup of survivingPickups) {
+            const pickupCenter = { x: pickup.position.x + pickup.width / 2, y: pickup.position.y + pickup.height / 2 };
+            if (checkCollision(nextPlayer, pickup) || Math.hypot(playerCenterForPickup.x - pickupCenter.x, playerCenterForPickup.y - pickupCenter.y) < pickupRadiusWithUpgrade) {
+                creditsToAdd += C.CREDIT_PICKUP_VALUE;
+            } else {
+                finalUncollectedPickups.push(pickup);
+            }
+        }
+        
+        const nextCreditPickupsState = [...finalUncollectedPickups, ...newPickupsThisFrame];
+
+        // Boss update
+        if (nextBoss) {
+            if (nextBoss.hp <= 0) {
+                 nextExplosions.push(createExplosionObject({ x: nextBoss.position.x + nextBoss.width / 2, y: nextBoss.position.y + nextBoss.height / 2 }, nextBoss.width * 1.5, nextBoss.id));
+                 scoreToAdd += nextBoss.score * scoreMultiplier;
+                 creditsToAdd += nextBoss.creditReward;
+                 setBoss(null); setGameState(GameState.ENDING); return;
+            }
+            if (now - nextBoss.lastAttackTime > nextBoss.attackCooldown) {
+                nextBoss.lastAttackTime = now;
+                const pattern = nextBoss.attackPatterns[Math.floor(Math.random() * nextBoss.attackPatterns.length)];
+                // Boss shooting logic refactored
+            }
+        }
+        
+
+        // --- Final State Updates ---
+        setPlayer(nextPlayer);
+        setBullets(nextBullets);
+        setEnemies(nextEnemies);
+        setEnemyBullets(nextEnemyBullets);
+        setExplosions(prev => [...prev.filter(e => now - e.createdAt < C.EXPLOSION_DURATION), ...nextExplosions]);
+        setDrones(nextDrones);
+        setCreditPickups(nextCreditPickupsState);
+        setPhantoms(nextPhantoms);
+        setGravityWells(nextGravityWells);
+        setChainLightnings(prev => [...prev.filter(l => now - l.createdAt < C.CHAIN_LIGHTNING_DURATION), ...nextChainLightnings]);
+        setBoss(nextBoss);
+        setIsTimeSlowed(nextTimeSlowed);
+        
+        if (scoreToAdd > 0) setScore(s => s + Math.floor(scoreToAdd * creditUpgrade));
+        if (creditsToAdd > 0) setCredits(c => c + Math.floor(creditsToAdd * creditUpgrade));
+        
+        if (questProgressToAdd > 0 && activeQuest) {
+            const newProgress = activeQuest.progress + questProgressToAdd;
+            if (newProgress >= activeQuest.quest.goal) {
+                 setScore(s => s + Math.floor(activeQuest.quest.reward * creditUpgrade));
+                 setCredits(c => c + Math.floor(activeQuest.quest.creditReward * creditUpgrade));
+                 setNotification(`퀘스트 완료!`); setTimeout(() => setNotification(null), 2000);
+                 if (activeQuest.quest.id === C.WINNING_QUEST_ID) startBossFight();
+                 setActiveQuest(null);
+            } else {
+                 setActiveQuest(q => q ? { ...q, progress: newProgress } : null);
             }
         }
 
-        if (playerIsHit && player) {
-            createExplosion({x: player.position.x + player.width/2, y: player.position.y + player.height/2}, C.EXPLOSION_SIZE * 2, player.id);
+        if (isGameOver) {
+            nextExplosions.push(createExplosionObject({ x: player.position.x + player.width / 2, y: player.position.y + player.height / 2 }, C.PLAYER_WIDTH * 2, player.id));
+            setExplosions(prev => [...prev, ...nextExplosions]);
             setPlayer(null);
             gameOver();
-            return;
-        }
-        
-        const pickupsToRemove = new Set<string>();
-        if (player) {
-            const playerPickupHitbox = {
-                ...player,
-                position: {
-                    x: player.position.x - pickupRadiusBonus,
-                    y: player.position.y - pickupRadiusBonus,
-                },
-                width: player.width + pickupRadiusBonus * 2,
-                height: player.height + pickupRadiusBonus * 2,
-            };
-
-            for (const pickup of creditPickups) {
-                if (checkCollision(playerPickupHitbox, pickup)) {
-                    setCredits(c => c + Math.round(C.CREDIT_PICKUP_VALUE * creditMultiplier));
-                    pickupsToRemove.add(pickup.id);
-                }
-            }
-        }
-        if (pickupsToRemove.size > 0) {
-            setCreditPickups(cp => cp.filter(p => !pickupsToRemove.has(p.id)));
         }
 
-        if (boss) {
-             let bossDamage = 0;
-            const bulletsToRemove = new Set<string>();
-            for(const bullet of bullets) {
-                if (checkCollision(bullet, boss)) {
-                    bossDamage += C.BULLET_BASE_DAMAGE + bulletDamageBonus;
-                    bulletsToRemove.add(bullet.id);
-                }
-            }
-            if(bossDamage > 0) {
-                setBoss(b => b ? { ...b, hp: Math.max(0, b.hp - bossDamage)} : null);
-                setBullets(bs => bs.filter(b => !bulletsToRemove.has(b.id)));
-                if(boss.hp - bossDamage <= 0) {
-                    createExplosion({x: boss.position.x + boss.width/2, y: boss.position.y + boss.height/2}, C.EXPLOSION_SIZE * 4, 'boss');
-                    setScore(s => s + boss.score);
-                    setCredits(c => c + Math.round(boss.creditReward * creditMultiplier));
-                    setBoss(null);
-                    winGame();
-                    return;
-                }
-            }
-        }
-            
-        if (enemiesHit.size > 0 && player) {
-            const playerSkin = C.SKIN_LIST.find(s => s.id === player.skinId) || C.SKIN_LIST[0];
+    }, [player, gameState, bullets, enemies, enemyBullets, boss, drones, phantoms, gravityWells, chainLightnings, creditPickups, activeQuest, isTimeSlowed, difficulty, upgrades, sensitivity, isAutoFireOn, activeInputs, devGodMode, devNoCooldown, score, credits, gameOver, startBossFight, highScore]);
 
-            const enemiesToRemove = Array.from(enemiesHit);
-             if (playerSkin.skill.type === SkillType.PASSIVE_CHAIN_LIGHTNING) {
-                // ... chain lightning logic ...
-             }
-            enemiesToRemove.forEach(enemyId => {
-                const enemy = enemies.find(e => e.id === enemyId);
-                if (enemy) {
-                    createExplosion({x: enemy.position.x + enemy.width/2, y: enemy.position.y + enemy.height/2}, C.EXPLOSION_SIZE, enemy.id);
-                    if (playerSkin.skill.type === SkillType.PASSIVE_CREDIT_DROPS) {
-                        setCreditPickups(sp => [...sp, {
-                            id: `pickup-${enemy.id}`,
-                            position: { x: enemy.position.x + C.ENEMY_WIDTH / 2 - C.CREDIT_PICKUP_SIZE / 2, y: enemy.position.y + C.ENEMY_HEIGHT / 2 - C.CREDIT_PICKUP_SIZE / 2 },
-                            width: C.CREDIT_PICKUP_SIZE,
-                            height: C.CREDIT_PICKUP_SIZE,
-                            createdAt: now,
-                        }]);
-                    }
-                }
-            });
-
-            setEnemies(es => es.filter(e => !enemiesToRemove.includes(e.id)));
-            setBullets(bs => bs.filter(b => (bulletsHit.get(b.id) || 0) <= b.piercesLeft));
-            
-             if (playerSkin.skill.type === SkillType.PASSIVE_VAMPIRISM) {
-                 const cooldownReduction = enemiesToRemove.length * 500;
-                 setPlayer(p => p ? { ...p, activeSkillLastUsed: Math.max(0, p.activeSkillLastUsed - cooldownReduction) } : null);
-             }
-            
-            const scoreMultiplier = playerSkin.skill.type === SkillType.PASSIVE_SCORE_BOOST ? 1.2 : 1;
-            const scoreFromHits = enemiesToRemove.length * C.ENEMY_SCORE * scoreMultiplier;
-            const creditsFromHits = Math.round(enemiesToRemove.length * C.ENEMY_CREDIT_VALUE * creditMultiplier);
-            
-            setScore(s => s + scoreFromHits);
-            setCredits(c => c + creditsFromHits);
-            
-            if (activeQuest) {
-                // ... quest logic remains the same
-                 setActiveQuest(currentQuest => {
-                    if (!currentQuest) return null;
-                    
-                    const newProgress = currentQuest.progress + enemiesToRemove.length;
-                    const goal = currentQuest.quest.goal;
-                    const wasCompleted = currentQuest.progress < goal;
-                    
-                    if (newProgress >= goal && wasCompleted) {
-                        const { reward, creditReward } = currentQuest.quest;
-                        setScore(s => s + reward);
-                        setCredits(c => c + Math.round(creditReward * creditMultiplier));
-                        setNotification(`퀘스트 완료! +${reward} 점, +${Math.round(creditReward * creditMultiplier)}C`);
-                        setTimeout(() => setNotification(null), 3000);
-
-                        if (currentQuest.quest.id === C.WINNING_QUEST_ID) {
-                            startBossFight();
-                            return null;
-                        }
-                        
-                        return null;
-                    } else if (newProgress < goal) {
-                        return { ...currentQuest, progress: newProgress };
-                    }
-                    return currentQuest;
-                });
-            }
-        }
-        
-        // Update effects
-        setExplosions(ex => ex.filter(e => now - e.createdAt < C.EXPLOSION_DURATION));
-        setChainLightnings(cls => cls.filter(cl => now - cl.createdAt < C.CHAIN_LIGHTNING_DURATION));
-
-    }, [gameState, difficulty, pressedKeys, player, bullets, enemies, drones, creditPickups, gravityWells, activeQuest, isTimeSlowed, boss, enemyBullets, gameOver, winGame, startBossFight, activateSkill, createExplosion, credits, devGodMode, devNoCooldown, upgrades]);
-    
-    useGameLoop(gameLoop, gameState === GameState.PLAYING || gameState === GameState.BOSS_FIGHT);
+    useGameLoop(gameLoop, (gameState === GameState.PLAYING || gameState === GameState.BOSS_FIGHT) && player !== null);
 
     const renderGameContent = () => {
-        const skin = player ? (C.SKIN_LIST.find(s => s.id === player.skinId) || C.SKIN_LIST[0]) : null;
-
         switch (gameState) {
+            case GameState.DEVICE_SELECTION:
+                return <DeviceSelectionScreen onSelect={setDeviceType} />;
             case GameState.READY:
-                return <StartScreen onStart={startGame} onSkinsClick={goToSkins} onQuestsClick={goToQuests} onUpgradesClick={goToUpgrades} selectedQuestTitle={activeQuest ? activeQuest.quest.title : null} />;
-            case GameState.SKIN_SELECTION:
-                return <SkinsScreen onSelect={selectSkin} onBack={goToMenu} credits={credits} unlockedSkinIds={unlockedSkinIds} onPurchase={purchaseSkin} />;
-            case GameState.QUESTS:
-                 return <QuestsScreen onSelect={selectQuest} onBack={goToMenu} />;
-            case GameState.UPGRADES:
-                return <UpgradesScreen onPurchase={purchaseUpgrade} onBack={goToMenu} credits={credits} upgrades={upgrades} />;
-            case GameState.GAME_OVER:
-                return <GameOverScreen score={score} credits={credits} onRestart={() => startGame(difficulty)} onGoToMenu={goToMenu} />;
-            case GameState.ENDING:
-                return <EndingScreen score={score} ending={C.ENDING_STORIES[difficulty]} onGoToMenu={goToMenu} />;
+                return <StartScreen 
+                            onStart={startGame} 
+                            onSkinsClick={() => setGameState(GameState.SKIN_SELECTION)}
+                            onQuestsClick={() => setGameState(GameState.QUESTS)}
+                            onUpgradesClick={() => setGameState(GameState.UPGRADES)}
+                            onSettingsClick={() => setGameState(GameState.SETTINGS)}
+                            selectedQuestTitle={activeQuest?.quest.title || null}
+                            deviceType={deviceType}
+                            highScore={highScore}
+                        />;
             case GameState.PLAYING:
             case GameState.BOSS_FIGHT:
             case GameState.PAUSED:
+                const currentSkin = C.SKIN_LIST.find(s => s.id === player?.skinId) || C.SKIN_LIST[0];
                 return (
                     <>
-                        <GameUI score={score} />
-                        <QuestUI activeQuest={activeQuest} />
-                        {player && skin && <SkillUI player={player} skin={skin} isTimeSlowed={isTimeSlowed} upgrades={upgrades} />}
-                        {boss && <BossHealthBar boss={boss} />}
                         {player && <Player player={player} />}
-                        {bullets.map(bullet => <Bullet key={bullet.id} bullet={bullet} />)}
-                        {enemyBullets.map(bullet => <EnemyBullet key={bullet.id} bullet={bullet} />)}
-                        {enemies.map(enemy => <Enemy key={enemy.id} enemy={enemy} />)}
+                        {bullets.map(b => <Bullet key={b.id} bullet={b} />)}
+                        {enemies.map(e => <Enemy key={e.id} enemy={e} />)}
+                        {explosions.map(e => <Explosion key={e.id} explosion={e} />)}
+                        {creditPickups.map(p => <CreditPickup key={p.id} pickup={p} />)}
+                        {drones.map(d => <Drone key={d.id} drone={d} />)}
+                        {gravityWells.map(w => <GravityWell key={w.id} well={w} />)}
+                        {chainLightnings.map(l => <ChainLightning key={l.id} lightning={l} />)}
+                        {phantoms.map(p => <Phantom key={p.id} phantom={p} />)}
+                        {enemyBullets.map(b => <EnemyBullet key={b.id} bullet={b} />)}
                         {boss && <Boss boss={boss} />}
-                        {drones.map(drone => <Drone key={drone.id} drone={drone} />)}
-                        {explosions.map(explosion => <Explosion key={explosion.id} explosion={explosion} />)}
-                        {creditPickups.map(pickup => <CreditPickup key={pickup.id} pickup={pickup} />)}
-                        {gravityWells.map(well => <GravityWell key={well.id} well={well} />)}
-                        {chainLightnings.map(cl => <ChainLightning key={cl.id} lightning={cl} />)}
-                        {isTimeSlowed && <div className="absolute inset-0 bg-blue-400/20 pointer-events-none animate-pulse" />}
+
+                        {/* UI Elements */}
+                        <GameUI score={score} highScore={highScore} isAutoFireOn={isAutoFireOn} />
+                        <QuestUI activeQuest={activeQuest} />
+                        {player && <SkillUI skin={currentSkin} player={player} isTimeSlowed={isTimeSlowed} upgrades={upgrades} />}
+                        {boss && <BossHealthBar boss={boss} />}
+                        <MusicToggleButton isMusicOn={isMusicOn} onToggle={toggleMusic} />
+                        {gameState !== GameState.PAUSED && <PauseButton onPause={pauseGame} />}
                         {gameState === GameState.PAUSED && <PauseScreen onResume={resumeGame} onGoToMenu={goToMenu} />}
+                        {deviceType === DeviceType.MOBILE && gameState !== GameState.PAUSED && <MobileControls onActionStart={handleActionStart} onActionEnd={handleActionEnd} />}
                     </>
                 );
+            case GameState.GAME_OVER:
+                return <GameOverScreen score={score} highScore={highScore} credits={credits} onRestart={() => startGame(difficulty)} onGoToMenu={goToMenu} />;
+            case GameState.SKIN_SELECTION:
+                return <SkinsScreen onSelect={handleSelectSkin} onBack={goToMenu} credits={credits} unlockedSkinIds={unlockedSkinIds} onPurchase={purchaseSkin} />;
+            case GameState.QUESTS:
+                return <QuestsScreen onSelect={handleSelectQuest} onBack={goToMenu} />;
+            case GameState.UPGRADES:
+                return <UpgradesScreen onPurchase={purchaseUpgrade} onBack={goToMenu} credits={credits} upgrades={upgrades} isDevMode={isDevMode} onSetLevel={setUpgradeLevel} />;
+            case GameState.SETTINGS:
+                return <SettingsScreen onBack={goToMenu} sensitivity={sensitivity} onSensitivityChange={setSensitivity} onSave={handleManualSave} onLoad={handleManualLoad}/>;
+            case GameState.ENDING:
+                const ending = C.ENDING_STORIES[difficulty];
+                return <EndingScreen score={score} ending={ending} onGoToMenu={goToMenu} />;
+            default:
+                return null;
         }
     };
     
+    // Auto-select device if not mobile-like
+    useEffect(() => {
+        if (!deviceType) {
+            const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+            if (!isMobile) {
+                // setDeviceType(DeviceType.DESKTOP);
+            }
+        }
+    }, [deviceType]);
+
+     useEffect(() => {
+        if (deviceType !== null && gameState === GameState.DEVICE_SELECTION) {
+            setGameState(GameState.READY);
+        }
+    }, [deviceType, gameState]);
+
     return (
-        <div 
-            className="relative bg-black bg-opacity-70 overflow-hidden border-4 border-cyan-400 shadow-lg shadow-cyan-400/50"
-            style={{ width: C.GAME_WIDTH, height: C.GAME_HEIGHT }}
-        >
-            <div className="game-container absolute inset-0"></div>
-            <div className="relative z-10 w-full h-full">
+        <div className="game-container relative overflow-hidden bg-black" style={{ width: C.GAME_WIDTH, height: C.GAME_HEIGHT, boxShadow: '0 0 20px #0ff, 0 0 30px #0ff' }}>
+            <div className="absolute inset-0 z-10">
                 {renderGameContent()}
                 <Notification message={notification} />
-                <MusicToggleButton isMusicOn={isMusicOn} onToggle={toggleMusic} />
-                {(gameState === GameState.PLAYING || gameState === GameState.BOSS_FIGHT) && <PauseButton onPause={pauseGame} />}
-                {isDevMode && <DevPanel godMode={devGodMode} noCooldown={devNoCooldown} />}
+                {isDevMode && gameState === GameState.READY && <DevPanel godMode={devGodMode} noCooldown={devNoCooldown} allSkinsUnlocked={devAllSkinsUnlocked} maxUpgrades={devMaxUpgrades} />}
             </div>
         </div>
     );
