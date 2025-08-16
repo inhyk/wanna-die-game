@@ -7,7 +7,7 @@ export const GAME_HEIGHT = 800;
 // Player
 export const PLAYER_WIDTH = 50;
 export const PLAYER_HEIGHT = 30;
-export const PLAYER_SPEED = 7;
+export const PLAYER_SPEED = 4;
 export const PLAYER_CONTROLS = {
     left: ['KeyA', 'ArrowLeft'],
     right: ['KeyD', 'ArrowRight'],
@@ -63,6 +63,10 @@ export const TURRET_MODE_FIRE_RATE_MULTIPLIER = 3;
 export const CHAIN_LIGHTNING_CHANCE = 0.25; // 25%
 export const CHAIN_LIGHTNING_RANGE = 120;
 export const CHAIN_LIGHTNING_DURATION = 200; // ms
+export const SHIELD_REGEN_DELAY = 10000; // 10s
+export const SHIELD_EXPLOSION_RADIUS = 150;
+export const PHANTOM_DURATION = 8000; // 8s
+export const PHANTOM_OFFSET_X = 60;
 
 
 // Difficulty Settings
@@ -77,6 +81,8 @@ export const DIFFICULTY_SETTINGS = {
     [Difficulty.IMPOSSIBLE]: { ENEMY_SPEED: 5, ENEMY_SPAWN_RATE: 350, BULLET_COOLDOWN: 250 },
     [Difficulty.HELL]: { ENEMY_SPEED: 6, ENEMY_SPAWN_RATE: 300, BULLET_COOLDOWN: 260 },
     [Difficulty.APOCALYPSE]: { ENEMY_SPEED: 7, ENEMY_SPAWN_RATE: 250, BULLET_COOLDOWN: 270 },
+    [Difficulty.ETERNAL_SUFFERING]: { ENEMY_SPEED: 8, ENEMY_SPAWN_RATE: 220, BULLET_COOLDOWN: 280 },
+    [Difficulty.THE_VOID]: { ENEMY_SPEED: 9, ENEMY_SPAWN_RATE: 200, BULLET_COOLDOWN: 290 },
 };
 
 export const COURSES: Record<Difficulty, EnemyType[]> = {
@@ -90,6 +96,8 @@ export const COURSES: Record<Difficulty, EnemyType[]> = {
     [Difficulty.IMPOSSIBLE]: [EnemyType.SHOOTER, EnemyType.SHOOTER, EnemyType.SHOOTER, EnemyType.SINE_WAVE],
     [Difficulty.HELL]: [EnemyType.SHOOTER, EnemyType.SHOOTER, EnemyType.SINE_WAVE, EnemyType.SHOOTER],
     [Difficulty.APOCALYPSE]: [EnemyType.SHOOTER, EnemyType.SHOOTER, EnemyType.SHOOTER, EnemyType.SHOOTER],
+    [Difficulty.ETERNAL_SUFFERING]: [EnemyType.SHOOTER, EnemyType.SHOOTER, EnemyType.SHOOTER, EnemyType.SHOOTER],
+    [Difficulty.THE_VOID]: [EnemyType.SHOOTER, EnemyType.SHOOTER, EnemyType.SHOOTER, EnemyType.SHOOTER],
 };
 
 type BossStat = { name: string; hp: number; width: number; height: number; attackPatterns: AttackPattern[]; attackCooldown: number; score: number; creditReward: number; movementPattern: 'sine' | 'linear'; };
@@ -105,6 +113,8 @@ export const BOSS_STATS: Record<Difficulty, BossStat> = {
     [Difficulty.IMPOSSIBLE]: { name: "종언", hp: 40000, width: 200, height: 150, attackPatterns: [AttackPattern.COMBO], attackCooldown: 500, score: 100000, creditReward: 10000, movementPattern: 'sine' },
     [Difficulty.HELL]: { name: "아바돈", hp: 60000, width: 210, height: 160, attackPatterns: [AttackPattern.COMBO, AttackPattern.WAVE], attackCooldown: 400, score: 150000, creditReward: 15000, movementPattern: 'sine' },
     [Difficulty.APOCALYPSE]: { name: "아자토스", hp: 99999, width: 220, height: 170, attackPatterns: [AttackPattern.COMBO, AttackPattern.COMBO], attackCooldown: 300, score: 250000, creditReward: 25000, movementPattern: 'sine' },
+    [Difficulty.ETERNAL_SUFFERING]: { name: "네메시스", hp: 120000, width: 230, height: 180, attackPatterns: [AttackPattern.COMBO, AttackPattern.RANDOM_SPRAY], attackCooldown: 250, score: 300000, creditReward: 30000, movementPattern: 'sine' },
+    [Difficulty.THE_VOID]: { name: "공허 군주", hp: 150000, width: 240, height: 190, attackPatterns: [AttackPattern.COMBO, AttackPattern.COMBO, AttackPattern.RANDOM_SPRAY], attackCooldown: 200, score: 500000, creditReward: 50000, movementPattern: 'sine' },
 };
 
 export const QUEST_LIST: Quest[] = [
@@ -144,6 +154,9 @@ export const SKIN_LIST: Skin[] = [
     { id: 'black_hole_generator', name: '블랙홀 생성기', price: 30000, primaryColor: '#1e293b', shadowColor: '#0f172a', cockpitColor: '#a78bfa', skill: { type: SkillType.ACTIVE_GRAVITY_WELL, name: '중력장', description: '액티브 (Shift): 5초간 주변의 적과 아이템을 끌어당기는 중력장을 생성합니다.', cooldown: 25, duration: 5 } },
     { id: 'berserker', name: '버서커', price: 28000, primaryColor: '#dc2626', shadowColor: '#991b1b', cockpitColor: '#fee2e2', skill: { type: SkillType.ACTIVE_TURRET_MODE, name: '포탑 모드', description: '액티브 (Shift): 5초간 이동 불가 상태가 되는 대신, 연사력이 3배 증가합니다.', cooldown: 20, duration: 5 } },
     { id: 'stormcaller', name: '뇌신', price: 35000, primaryColor: '#f59e0b', shadowColor: '#d97706', cockpitColor: '#f0f9ff', skill: { type: SkillType.PASSIVE_CHAIN_LIGHTNING, name: '연쇄 번개', description: '패시브: 총알 명중 시 25% 확률로 주변 적에게 번개가 뻗어나갑니다.' } },
+    { id: 'nano_repair_bot', name: '나노 수리봇', price: 40000, primaryColor: '#f0f9ff', shadowColor: '#e0f2fe', cockpitColor: '#0ea5e9', skill: { type: SkillType.PASSIVE_SHIELD_REGEN, name: '나노 재생', description: '패시브: 10초 동안 피해를 입지 않으면 보호막이 재생됩니다.' } },
+    { id: 'thorn_armor', name: '가시 갑옷', price: 45000, primaryColor: '#44403c', shadowColor: '#292524', cockpitColor: '#dc2626', skill: { type: SkillType.PASSIVE_SHIELD_EXPLOSION, name: '반격', description: '패시브: 보호막이 파괴될 때 폭발하여 주변의 적과 총알을 제거합니다.' } },
+    { id: 'legion_commander', name: '군단 지휘관', price: 50000, primaryColor: '#581c87', shadowColor: '#3b0764', cockpitColor: '#facc15', skill: { type: SkillType.ACTIVE_SUMMON_PHANTOMS, name: '유령 소환', description: '액티브 (Shift): 8초간 플레이어의 사격을 따라하는 유령 전투기 2기를 소환합니다.', cooldown: 30, duration: 8 } },
 ];
 
 export const ENDING_STORIES: Record<Difficulty, Ending> = {
@@ -157,6 +170,8 @@ export const ENDING_STORIES: Record<Difficulty, Ending> = {
     [Difficulty.IMPOSSIBLE]: { title: '차원을 넘어선 자', story: '불가능을 극복한 당신은 더 이상 필멸자가 아닙니다. 당신은 물리적 한계를 초월하여, 우주의 법칙 그 자체가 되었습니다.' },
     [Difficulty.HELL]: { title: '지옥의 지배자', story: '불지옥의 모든 것을 굴복시킨 당신은, 잿더미 위에 새로운 왕좌를 세웠습니다. 이제 지옥은 당신의 명령에 따라 움직입니다.' },
     [Difficulty.APOCALYPSE]: { title: '존재의 소멸', story: '종말을 이겨낸 당신의 힘은 현실의 구조 자체를 파괴했습니다. 모든 것이 사라진 백색의 공허 속에서, 당신은 최후의 존재이자 유일한 존재로 남았습니다.' },
+    [Difficulty.ETERNAL_SUFFERING]: { title: '저주받은 승리', story: '모든 것을 정복했지만, 영원한 전쟁의 메아리 속에 홀로 남겨진 당신의 고독한 결말을 감상하세요.' },
+    [Difficulty.THE_VOID]: { title: '마지막 침묵', story: '마침내 완전한 무(無)의 일부가 되어 사라지는, 당신의 마지막 서사를 확인하세요.' },
 };
 
 export const UPGRADE_DEFINITIONS: Record<keyof PlayerUpgrades, UpgradeDefinition> = {

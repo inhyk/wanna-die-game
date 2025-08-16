@@ -28,6 +28,9 @@ export enum SkillType {
     ACTIVE_GRAVITY_WELL,
     ACTIVE_TURRET_MODE,
     PASSIVE_CHAIN_LIGHTNING,
+    PASSIVE_SHIELD_REGEN,
+    PASSIVE_SHIELD_EXPLOSION,
+    ACTIVE_SUMMON_PHANTOMS,
 }
 
 export interface Skill {
@@ -43,10 +46,14 @@ export interface PlayerState extends GameObject {
     lastShotTime: number;
     activeSkillLastUsed: number;
     isInvincible: boolean;
+    invincibleUntil?: number;
     hasShield: boolean;
     isGlassCannonActive: boolean;
+    glassCannonUntil?: number;
     positionHistory: { pos: Position, time: number }[];
     isTurretModeActive: boolean;
+    turretModeUntil?: number;
+    lastDamageTime?: number;
 }
 
 export interface BulletState extends GameObject {
@@ -97,6 +104,11 @@ export interface ChainLightningState {
     createdAt: number;
 }
 
+export interface PhantomState extends GameObject {
+    createdAt: number;
+    duration: number;
+}
+
 export enum AttackPattern {
     STRAIGHT,
     SPREAD,
@@ -122,10 +134,17 @@ export interface BossState extends GameObject {
 
 export interface EnemyBulletState extends GameObject {
     angle?: number;
+    // For WAVE pattern
+    initialX?: number;
+    initialY?: number;
+    createdAt?: number;
+    waveAmplitude?: number;
+    waveFrequency?: number;
 }
 
 
 export enum GameState {
+    DEVICE_SELECTION,
     READY,
     PLAYING,
     BOSS_FIGHT,
@@ -134,7 +153,13 @@ export enum GameState {
     SKIN_SELECTION,
     QUESTS,
     UPGRADES,
+    SETTINGS,
     ENDING,
+}
+
+export enum DeviceType {
+    DESKTOP,
+    MOBILE,
 }
 
 export enum Difficulty {
@@ -148,6 +173,8 @@ export enum Difficulty {
     IMPOSSIBLE,
     HELL,
     APOCALYPSE,
+    ETERNAL_SUFFERING,
+    THE_VOID,
 }
 
 export interface Quest {

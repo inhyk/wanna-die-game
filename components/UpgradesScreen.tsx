@@ -1,4 +1,5 @@
-import React from 'react';
+
+import React, { useState } from 'react';
 import * as C from '../constants';
 import type { PlayerUpgrades } from '../types';
 
@@ -7,9 +8,28 @@ interface UpgradesScreenProps {
     onBack: () => void;
     credits: number;
     upgrades: PlayerUpgrades;
+    isDevMode: boolean;
+    onSetLevel: (upgradeId: keyof PlayerUpgrades, level: number) => void;
 }
 
-export const UpgradesScreen: React.FC<UpgradesScreenProps> = ({ onPurchase, onBack, credits, upgrades }) => {
+export const UpgradesScreen: React.FC<UpgradesScreenProps> = ({ onPurchase, onBack, credits, upgrades, isDevMode, onSetLevel }) => {
+    const [levelInputs, setLevelInputs] = useState<Record<string, string>>({});
+
+    const handleLevelInputChange = (upgradeId: keyof PlayerUpgrades, value: string) => {
+        setLevelInputs(prev => ({ ...prev, [upgradeId]: value }));
+    };
+
+    const handleSetLevel = (upgradeId: keyof PlayerUpgrades) => {
+        const value = levelInputs[upgradeId];
+        if (value !== undefined) {
+            const level = parseInt(value, 10);
+            if (!isNaN(level)) {
+                onSetLevel(upgradeId, level);
+                setLevelInputs(prev => ({...prev, [upgradeId]: ''})); // Clear input after setting
+            }
+        }
+    };
+
     return (
         <div className="w-full h-full flex flex-col items-center justify-center text-center text-white p-8 animate-fadeIn">
              <style>{`
@@ -60,6 +80,25 @@ export const UpgradesScreen: React.FC<UpgradesScreenProps> = ({ onPurchase, onBa
                                     {isMaxLevel ? '최대 레벨' : `${cost} C - 구매`}
                                 </button>
                             </div>
+                            {isDevMode && (
+                                <div className="w-full flex items-center justify-end gap-2 mt-3 pt-3 border-t-2 border-purple-800/50">
+                                    <input
+                                        type="number"
+                                        value={levelInputs[def.id] || ''}
+                                        onChange={(e) => handleLevelInputChange(def.id, e.target.value)}
+                                        placeholder={`레벨 (0-${def.maxLevel})`}
+                                        className="bg-gray-900 border border-purple-500 text-white p-2 rounded w-40 text-center"
+                                        min="0"
+                                        max={def.maxLevel}
+                                    />
+                                    <button
+                                        onClick={() => handleSetLevel(def.id)}
+                                        className="bg-purple-600 text-black px-4 py-2 text-md tracking-widest hover:bg-purple-500 transition-colors duration-300"
+                                    >
+                                        설정
+                                    </button>
+                                </div>
+                            )}
                         </div>
                     );
                 })}

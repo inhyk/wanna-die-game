@@ -48,6 +48,7 @@ export const SkillUI: React.FC<SkillUIProps> = ({ skin, player, isTimeSlowed, up
             case SkillType.ACTIVE_RECALL: return '⏪';
             case SkillType.ACTIVE_GRAVITY_WELL: return '🌌';
             case SkillType.ACTIVE_TURRET_MODE: return '⚙️';
+            case SkillType.ACTIVE_SUMMON_PHANTOMS: return '👻';
             default: return '';
         }
     };
