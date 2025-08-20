@@ -1,0 +1,15 @@
+# Task: Vercel Analytics 패키지 설치
+
+## 목표
+- @vercel/analytics 패키지를 프로젝트에 설치하여 웹 분석 기능 준비
+
+## 구현 계획
+1. npm을 사용하여 @vercel/analytics 패키지 설치
+2. package.json에 의존성이 올바르게 추가되었는지 확인
+
+## 실행 명령
+```bash
+npm i @vercel/analytics
+```
+
+## 상태: 진행중

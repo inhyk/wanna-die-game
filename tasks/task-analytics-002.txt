@@ -1,0 +1,45 @@
+# Task: Analytics 컴포넌트 통합
+
+## 목표
+- Analytics 컴포넌트를 App.tsx에 추가하여 페이지 뷰 추적 활성화
+
+## 구현 내용
+1. @vercel/analytics/react에서 Analytics 컴포넌트 import 추가
+2. App 컴포넌트의 return문에서 Analytics 컴포넌트를 루트 div 하위에 추가
+
+## 코드 변경사항
+```tsx
+import { Analytics } from '@vercel/analytics/react';
+
+// ...
+
+return (
+    <div className="game-container relative overflow-hidden bg-black" style={{ width: C.GAME_WIDTH, height: C.GAME_HEIGHT, boxShadow: '0 0 20px #0ff, 0 0 30px #0ff' }}>
+        <div className="absolute inset-0 z-10">
+            {renderGameContent()}
+            <Notification message={notification} />
+            {isDevMode && gameState === GameState.READY && <DevPanel godMode={devGodMode} noCooldown={devNoCooldown} allSkinsUnlocked={devAllSkinsUnlocked} maxUpgrades={devMaxUpgrades} />}
+        </div>
+        <Analytics />
+    </div>
+);
+```
+
+## 상태: 완료
+
+## 회고
+### Fact
+- @vercel/analytics/react 패키지의 Analytics 컴포넌트를 성공적으로 통합
+- 빌드 과정에서 "use client" 지시문 관련 경고 발생했으나 빌드는 정상 완료
+- 린터 에러 없이 깔끔하게 통합됨
+
+### 잘한 점
+- 공식 문서에 따라 정확한 import path 사용
+- 컴포넌트 구조를 해치지 않고 적절한 위치에 배치
+- 빌드 테스트를 통해 정상 동작 확인
+
+### 아쉬운 점
+- "use client" 지시문 경고가 발생했지만 이는 Next.js 환경이 아닌 Vite 환경에서 발생하는 일반적인 현상
+
+### 개선할 점
+- 배포 후 실제 Analytics 데이터 수집이 정상 동작하는지 확인 필요

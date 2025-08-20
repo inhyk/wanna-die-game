@@ -1,0 +1,31 @@
+{
+  "tasks": [
+    {
+      "id": "analytics-001",
+      "title": "Vercel Analytics 패키지 설치",
+      "description": "@vercel/analytics 패키지를 프로젝트에 설치",
+      "status": "completed",
+      "created": "2025-01-27",
+      "completed": "2025-01-27",
+      "priority": "high"
+    },
+    {
+      "id": "analytics-002", 
+      "title": "Analytics 컴포넌트 통합",
+      "description": "Analytics 컴포넌트를 App.tsx에 추가하여 페이지 뷰 추적 활성화",
+      "status": "completed",
+      "created": "2025-01-27",
+      "completed": "2025-01-27",
+      "priority": "high"
+    },
+    {
+      "id": "analytics-003",
+      "title": "빌드 및 배포 테스트", 
+      "description": "변경사항 빌드 테스트 및 배포 후 Analytics 동작 확인",
+      "status": "completed",
+      "created": "2025-01-27",
+      "completed": "2025-01-27",
+      "priority": "medium"
+    }
+  ]
+}

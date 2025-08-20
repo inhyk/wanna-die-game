@@ -1,4 +1,5 @@
 import React, { useState, useCallback, useEffect, useMemo } from 'react';
+import { Analytics } from '@vercel/analytics/react';
 import { Player } from './components/Player';
 import { Bullet } from './components/Bullet';
 import { Enemy } from './components/Enemy';
@@ -903,6 +904,7 @@ const App: React.FC = () => {
                 <Notification message={notification} />
                 {isDevMode && gameState === GameState.READY && <DevPanel godMode={devGodMode} noCooldown={devNoCooldown} allSkinsUnlocked={devAllSkinsUnlocked} maxUpgrades={devMaxUpgrades} />}
             </div>
+            <Analytics />
         </div>
     );
 };
