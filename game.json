@@ -1,0 +1,15 @@
+{
+  "slug": "wanna-die-game",
+  "title": "죽고 싶은 게임",
+  "emoji": "💀",
+  "category": "퍼즐",
+  "description": "죽는 방법을 찾아야 깨는 청개구리 게임",
+  "longDescription": "보통 게임은 죽지 않으려고 애쓰는데, 이 게임은 반대로 죽어야 다음으로 넘어갑니다. 스테이지마다 숨어 있는 죽는 방법을 찾아내는 발상 뒤집기 퍼즐 게임입니다. 뻔해 보이는 함정일수록 정답이 아닐 수 있습니다.",
+  "techStack": [
+    "React",
+    "TypeScript",
+    "Vite"
+  ],
+  "createdAt": "2025-08",
+  "featured": false
+}
